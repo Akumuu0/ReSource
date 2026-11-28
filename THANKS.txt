@@ -1,0 +1,16 @@
+ReSource - COSC 336, Group 3
+
+This marks the end of the ReSource project.
+
+ReSource is an AI-powered circular campus resource exchange that lets
+departments pass unused assets to each other, tracks every transfer,
+and measures the money, waste and carbon saved.
+
+Team
+  Rashid Alzaabi
+  Mohamed Almarzooqi
+  Mohammad Alsuwaidi
+  Ahmed Alabdouli
+
+Thanks  to our instructors for their guidance and feedback throughout
+the course, and to everyone who tested the app and helped along the way.
