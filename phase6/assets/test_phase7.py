@@ -126,3 +126,26 @@ class RequestFormPageBlackBoxTests(TestCase):
         req = Request.objects.get()
         self.assertRedirects(response, reverse("request_detail", args=[req.pk]))
         self.assertEqual((req.state, req.quantity), (Request.SUBMITTED, 2))
+
+
+class UpdateDraftWhiteBoxTests(TestCase):
+    """AssetService.update_draft: not the owning coordinator | not a draft | a draft is edited."""
+
+    def setUp(self):
+        self.w = build_sample_world()
+        furniture = Category.objects.create(name="Furniture", keywords="chair,desk")
+        self.chair = AssetService.register(self.w.physics_coord, {
+            "name": "Office chair", "description": "Mesh office chair", "category": furniture,
+            "condition": "Good", "tags": "", "quantity": 4, "estimated_value": Decimal("450"),
+            "weight_kg": Decimal("12"),
+        })
+
+    def test_wb_a6_every_branch(self):
+        with self.assertRaises(PermissionDenied):  # B1: coordinator of another department
+            AssetService.update_draft(self.w.eng_coord, self.chair, {"quantity": 5})
+        with self.assertRaisesMessage(BusinessRuleError, "Only draft assets can be edited."):  # B2: published
+            AssetService.update_draft(self.w.eng_coord, self.w.scope, {"quantity": 5})
+        AssetService.update_draft(self.w.physics_coord, self.chair, {"quantity": 5, "condition": "Fair"})  # B3
+        self.chair.refresh_from_db()
+        self.assertEqual((self.chair.quantity, self.chair.condition, self.chair.state), (5, "Fair", Asset.DRAFT))
+        self.assertEqual(self.chair.events.last().action, "Edited")
