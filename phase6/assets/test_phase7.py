@@ -101,3 +101,51 @@ class UnitCheckAndSearchWhiteBoxTests(TestCase):
         self.assertEqual(codes(department=self.w.engineering), found)
         self.assertEqual(codes(keyword="chair"), [])  # the chair is a draft, so search never shows it
         self.assertEqual(Asset.objects.filter(state=Asset.DRAFT).count(), 1)
+
+
+class RequestFormPageBlackBoxTests(TestCase):
+    """The request form page: a valid request, too many units, and 0 units."""
+
+    def setUp(self):
+        self.w = build_sample_world()
+        self.client.force_login(self.w.physics_rep)
+        self.url = reverse("request_create", args=[self.w.scope.pk])
+
+    def post(self, quantity):
+        return self.client.post(self.url, {"quantity": quantity, "purpose": "Teaching lab", "needed_by": NEXT_MONTH})
+
+    def test_bb_a8_form_valid_too_many_and_zero(self):
+        response = self.post(3)  # more than the 2 free units: the form is shown again
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Only 2 units of A-2026-0412 are available.")
+        response = self.post(0)  # below 1: a form error
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["form"].errors["quantity"])
+        self.assertEqual(Request.objects.count(), 0)
+        response = self.post(2)  # valid: saved, then the request page opens
+        req = Request.objects.get()
+        self.assertRedirects(response, reverse("request_detail", args=[req.pk]))
+        self.assertEqual((req.state, req.quantity), (Request.SUBMITTED, 2))
+
+
+class UpdateDraftWhiteBoxTests(TestCase):
+    """AssetService.update_draft: not the owning coordinator | not a draft | a draft is edited."""
+
+    def setUp(self):
+        self.w = build_sample_world()
+        furniture = Category.objects.create(name="Furniture", keywords="chair,desk")
+        self.chair = AssetService.register(self.w.physics_coord, {
+            "name": "Office chair", "description": "Mesh office chair", "category": furniture,
+            "condition": "Good", "tags": "", "quantity": 4, "estimated_value": Decimal("450"),
+            "weight_kg": Decimal("12"),
+        })
+
+    def test_wb_a6_every_branch(self):
+        with self.assertRaises(PermissionDenied):  # B1: coordinator of another department
+            AssetService.update_draft(self.w.eng_coord, self.chair, {"quantity": 5})
+        with self.assertRaisesMessage(BusinessRuleError, "Only draft assets can be edited."):  # B2: published
+            AssetService.update_draft(self.w.eng_coord, self.w.scope, {"quantity": 5})
+        AssetService.update_draft(self.w.physics_coord, self.chair, {"quantity": 5, "condition": "Fair"})  # B3
+        self.chair.refresh_from_db()
+        self.assertEqual((self.chair.quantity, self.chair.condition, self.chair.state), (5, "Fair", Asset.DRAFT))
+        self.assertEqual(self.chair.events.last().action, "Edited")
