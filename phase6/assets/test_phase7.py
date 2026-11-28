@@ -59,3 +59,30 @@ class RequestQuantityAndDateBlackBoxTests(TestCase):
 
     def test_bb_a7_next_year_is_accepted(self):
         self.assertEqual(self.submit(needed_by=TODAY + timedelta(days=365)).state, Request.SUBMITTED)
+
+
+class UnitCheckAndSearchWhiteBoxTests(TestCase):
+    def setUp(self):
+        self.w = build_sample_world()
+        furniture = Category.objects.create(name="Furniture", keywords="chair,desk")
+        self.chair = AssetService.register(self.w.physics_coord, {
+            "name": "Office chair", "description": "Mesh office chair", "category": furniture,
+            "condition": "Good", "tags": "", "quantity": 4, "estimated_value": Decimal("450"),
+            "weight_kg": Decimal("12"),
+        })  # stays a Draft
+
+    # check_units: three decisions in a row give four paths (P1 to P4)
+    def test_wb_a1_asset_not_available(self):
+        with self.assertRaisesMessage(BusinessRuleError, f"{self.chair.code} is not available (it is Draft)."):
+            RequestService.check_units(self.chair, 1)
+
+    def test_wb_a2_quantity_below_one(self):
+        with self.assertRaisesMessage(BusinessRuleError, "Quantity must be at least 1."):
+            RequestService.check_units(self.w.scope, -1)
+
+    def test_wb_a3_quantity_above_the_free_units(self):
+        with self.assertRaisesMessage(BusinessRuleError, "Only 2 units"):
+            RequestService.check_units(self.w.scope, 5)
+
+    def test_wb_a4_all_checks_pass(self):
+        self.assertIsNone(RequestService.check_units(self.w.scope, 2))
