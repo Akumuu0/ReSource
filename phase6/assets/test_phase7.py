@@ -101,3 +101,28 @@ class UnitCheckAndSearchWhiteBoxTests(TestCase):
         self.assertEqual(codes(department=self.w.engineering), found)
         self.assertEqual(codes(keyword="chair"), [])  # the chair is a draft, so search never shows it
         self.assertEqual(Asset.objects.filter(state=Asset.DRAFT).count(), 1)
+
+
+class RequestFormPageBlackBoxTests(TestCase):
+    """The request form page: a valid request, too many units, and 0 units."""
+
+    def setUp(self):
+        self.w = build_sample_world()
+        self.client.force_login(self.w.physics_rep)
+        self.url = reverse("request_create", args=[self.w.scope.pk])
+
+    def post(self, quantity):
+        return self.client.post(self.url, {"quantity": quantity, "purpose": "Teaching lab", "needed_by": NEXT_MONTH})
+
+    def test_bb_a8_form_valid_too_many_and_zero(self):
+        response = self.post(3)  # more than the 2 free units: the form is shown again
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Only 2 units of A-2026-0412 are available.")
+        response = self.post(0)  # below 1: a form error
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["form"].errors["quantity"])
+        self.assertEqual(Request.objects.count(), 0)
+        response = self.post(2)  # valid: saved, then the request page opens
+        req = Request.objects.get()
+        self.assertRedirects(response, reverse("request_detail", args=[req.pk]))
+        self.assertEqual((req.state, req.quantity), (Request.SUBMITTED, 2))
