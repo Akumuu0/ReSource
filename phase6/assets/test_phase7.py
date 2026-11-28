@@ -86,3 +86,18 @@ class UnitCheckAndSearchWhiteBoxTests(TestCase):
 
     def test_wb_a4_all_checks_pass(self):
         self.assertIsNone(RequestService.check_units(self.w.scope, 2))
+
+    def test_wb_a5_every_filter_branch(self):
+        def codes(**filters):
+            return [asset.code for asset in AssetService.search(**filters)]
+
+        found = ["A-2026-0412"]
+        self.assertEqual(codes(), found)  # no filter given
+        self.assertEqual(codes(keyword="OSCILLO"), found)  # keyword, any letter case
+        self.assertEqual(codes(keyword="two-channel"), found)  # keyword in the description
+        self.assertEqual(codes(keyword="A-2026-0412"), found)  # keyword is the code
+        self.assertEqual(codes(category=self.w.lab), found)
+        self.assertEqual(codes(condition="Good"), found)
+        self.assertEqual(codes(department=self.w.engineering), found)
+        self.assertEqual(codes(keyword="chair"), [])  # the chair is a draft, so search never shows it
+        self.assertEqual(Asset.objects.filter(state=Asset.DRAFT).count(), 1)
