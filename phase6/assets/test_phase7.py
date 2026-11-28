@@ -59,3 +59,45 @@ class RequestQuantityAndDateBlackBoxTests(TestCase):
 
     def test_bb_a7_next_year_is_accepted(self):
         self.assertEqual(self.submit(needed_by=TODAY + timedelta(days=365)).state, Request.SUBMITTED)
+
+
+class UnitCheckAndSearchWhiteBoxTests(TestCase):
+    def setUp(self):
+        self.w = build_sample_world()
+        furniture = Category.objects.create(name="Furniture", keywords="chair,desk")
+        self.chair = AssetService.register(self.w.physics_coord, {
+            "name": "Office chair", "description": "Mesh office chair", "category": furniture,
+            "condition": "Good", "tags": "", "quantity": 4, "estimated_value": Decimal("450"),
+            "weight_kg": Decimal("12"),
+        })  # stays a Draft
+
+    # check_units: three decisions in a row give four paths (P1 to P4)
+    def test_wb_a1_asset_not_available(self):
+        with self.assertRaisesMessage(BusinessRuleError, f"{self.chair.code} is not available (it is Draft)."):
+            RequestService.check_units(self.chair, 1)
+
+    def test_wb_a2_quantity_below_one(self):
+        with self.assertRaisesMessage(BusinessRuleError, "Quantity must be at least 1."):
+            RequestService.check_units(self.w.scope, -1)
+
+    def test_wb_a3_quantity_above_the_free_units(self):
+        with self.assertRaisesMessage(BusinessRuleError, "Only 2 units"):
+            RequestService.check_units(self.w.scope, 5)
+
+    def test_wb_a4_all_checks_pass(self):
+        self.assertIsNone(RequestService.check_units(self.w.scope, 2))
+
+    def test_wb_a5_every_filter_branch(self):
+        def codes(**filters):
+            return [asset.code for asset in AssetService.search(**filters)]
+
+        found = ["A-2026-0412"]
+        self.assertEqual(codes(), found)  # no filter given
+        self.assertEqual(codes(keyword="OSCILLO"), found)  # keyword, any letter case
+        self.assertEqual(codes(keyword="two-channel"), found)  # keyword in the description
+        self.assertEqual(codes(keyword="A-2026-0412"), found)  # keyword is the code
+        self.assertEqual(codes(category=self.w.lab), found)
+        self.assertEqual(codes(condition="Good"), found)
+        self.assertEqual(codes(department=self.w.engineering), found)
+        self.assertEqual(codes(keyword="chair"), [])  # the chair is a draft, so search never shows it
+        self.assertEqual(Asset.objects.filter(state=Asset.DRAFT).count(), 1)
